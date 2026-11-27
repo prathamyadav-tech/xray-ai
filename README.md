@@ -16,6 +16,8 @@ pinned: false
 
 Upload a chest X-ray, get scores for **Pneumonia, Cardiomegaly, Pleural Effusion and Pneumothorax**, and see a **Grad-CAM heatmap** of the regions that influenced each score.
 
+The dashboard guides users through image preparation, model scores, Grad-CAM and a plain-language result summary in English or simple Hindi. The summary works locally by default. An optional Groq explanation can be enabled by the user; only model scores and heatmap status are sent, never the image.
+
 **Pipeline:** upload → validation → preprocessing → DenseNet121 → scores → Grad-CAM → dashboard → human review
 
 ![architecture](assets/architecture.png)
@@ -24,6 +26,9 @@ Upload a chest X-ray, get scores for **Pneumonia, Cardiomegaly, Pleural Effusion
 - Pretrained DenseNet121 ([TorchXRayVision](https://github.com/mlmed/torchxrayvision), weights `densenet121-res224-all`)
 - Multi-finding scores (the model has 18 outputs; 4 are shown, all 18 optional in the sidebar)
 - Grad-CAM explanations with an opacity slider and PNG download
+- Plain-language score summary, available without a network connection
+- English or simple Hindi explanations, including the local fallback
+- Optional Groq-generated explanation with an explicit opt-in; sends score metadata only
 - Upload validation: file type, size (10 MB), readability, minimum resolution, grayscale check
 - Clear handling of empty heatmaps (normal for low-scoring findings)
 - Optional fine-tuning script with patient-level splits
@@ -38,6 +43,16 @@ streamlit run app/streamlit_app.py
 ```
 The first run downloads the model weights (~30 MB). CPU is enough: one image takes about 0.3 s for scores and about 1 s per heatmap.
 
+### Optional Groq explanation
+
+The dashboard includes a local explanation by default. To enable the optional cloud LLM, add a key to `.streamlit/secrets.toml`:
+
+```toml
+GROQ_API_KEY = "your-api-key"
+```
+
+The model defaults to `openai/gpt-oss-120b`; optionally set `GROQ_MODEL` to a model available to your Groq account. `llama-3.3-70b-versatile` may require enterprise access. The app asks before sending anything and sends only finding scores and Grad-CAM signal status to the [Groq Chat Completions API](https://console.groq.com/docs/api-reference). It does not send the X-ray or filename. Without a key, the local explanation still works.
+
 ## Project structure
 ```
 xray-ai/
@@ -47,7 +62,8 @@ xray-ai/
 │   ├── preprocess.py        # validation + normalisation to [-1024, 1024], crop, 224x224
 │   ├── model.py             # loads pretrained DenseNet121
 │   ├── predict.py           # scores for all / target findings
-│   └── gradcam.py           # heatmap + overlay
+│   ├── gradcam.py           # heatmap + overlay
+│   └── explain.py           # local summary + optional score-only LLM call
 ├── scripts/finetune.py      # optional fine-tuning (NIH ChestX-ray14)
 ├── tests/test_pipeline.py   # pytest suite
 ├── sample_images/           # public sample X-ray
