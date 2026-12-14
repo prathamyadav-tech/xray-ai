@@ -1,5 +1,5 @@
 ---
-title: AI Chest X-Ray Analysis
+title: ChestAI — Chest X-Ray Analysis Prototype
 emoji: 🫁
 colorFrom: blue
 colorTo: indigo
@@ -9,99 +9,128 @@ app_file: app/streamlit_app.py
 pinned: false
 ---
 
-# 🫁 AI-Powered Chest X-Ray Analysis
+# ChestAI
 
-> ⚠️ **Research / educational prototype. Not a medical diagnosis and not a medical device.**
-> Scores are model outputs, not probabilities of disease. Always consult a qualified medical professional.
+ChestAI is a Streamlit **research and educational prototype** for exploring chest X-ray model outputs. It uses a pretrained TorchXRayVision DenseNet121 model, displays its finding scores, and can create a Grad-CAM visualization for a selected finding.
 
-Upload a chest X-ray, get scores for **Pneumonia, Cardiomegaly, Pleural Effusion and Pneumothorax**, and see a **Grad-CAM heatmap** of the regions that influenced each score.
+> **Important:** This prototype is not a medical device and does not provide a diagnosis. Scores are model outputs, not calibrated probabilities. Grad-CAM is an approximate visualization of regions that influenced a model output; it does not identify or outline a confirmed lesion. A qualified medical professional must interpret an X-ray.
 
-The dashboard guides users through image preparation, model scores, Grad-CAM and a plain-language result summary in English or simple Hindi. The summary works locally by default. An optional Groq explanation can be enabled by the user; only model scores and heatmap status are sent, never the image.
+## What the app does
 
-**Pipeline:** upload → validation → preprocessing → DenseNet121 → scores → Grad-CAM → dashboard → human review
+- Accepts PNG and JPEG images up to 10 MB, checks that they can be read, and applies basic size and grayscale checks. These checks do **not** verify that an image is a chest X-ray.
+- Converts the image to grayscale, center-crops and resizes it to 224 × 224, then normalizes it to the range expected by TorchXRayVision.
+- Runs the pretrained `densenet121-res224-all` weights and displays **all 18 model finding scores**. The model is multi-label, so several findings can score highly at once.
+- Generates a Grad-CAM map for a finding selected by the user. Empty maps are handled by showing the grayscale image rather than inventing a heatmap.
+- Provides local plain-language explanations in English or Hindi. An optional, opt-in Groq request can generate a text explanation from score metadata.
+- Shows the original image, model input, score bars, selected finding, heatmap, and explanation in one dashboard.
 
-![architecture](assets/architecture.png)
+The app currently runs **pretrained inference**. It does not load the checkpoint produced by `scripts/finetune.py`, and fine-tuning on Indian hospital data has not been completed.
 
-## Features
-- Pretrained DenseNet121 ([TorchXRayVision](https://github.com/mlmed/torchxrayvision), weights `densenet121-res224-all`)
-- Multi-finding scores (the model has 18 outputs; 4 are shown, all 18 optional in the sidebar)
-- Grad-CAM explanations with an opacity slider and PNG download
-- Plain-language score summary, available without a network connection
-- English or simple Hindi explanations, including the local fallback
-- Optional Groq-generated explanation with an explicit opt-in; sends score metadata only
-- Upload validation: file type, size (10 MB), readability, minimum resolution, grayscale check
-- Clear handling of empty heatmaps (normal for low-scoring findings)
-- Optional fine-tuning script with patient-level splits
-- 18 automated tests
+## How the pipeline works
 
-## Quick start
+```text
+Upload → validate → preprocess (grayscale, center crop, 224 × 224, normalize)
+       → pretrained DenseNet121 → 18 model scores
+       → select a finding → Grad-CAM → dashboard and plain-language summary
+```
+
+The four findings highlighted in the configuration are Pneumonia, Cardiomegaly, Effusion, and Pneumothorax. The dashboard score list and finding selector use the model's 18 outputs.
+
+## Run locally
+
+Use Python 3.10 or newer. From the repository root:
+
 ```bash
-git clone <your-repo-url> && cd xray-ai
-python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+python -m venv .venv
+```
+
+Activate the environment:
+
+```bash
+# Windows PowerShell
+.venv\Scripts\Activate.ps1
+
+# macOS / Linux
+source .venv/bin/activate
+```
+
+Install dependencies and start Streamlit:
+
+```bash
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 streamlit run app/streamlit_app.py
 ```
-The first run downloads the model weights (~30 MB). CPU is enough: one image takes about 0.3 s for scores and about 1 s per heatmap.
 
-### Optional Groq explanation
+On first use, TorchXRayVision may download its model weights. That requires network access. A CPU can run inference; a CUDA-enabled GPU is optional.
 
-The dashboard includes a local explanation by default. To enable the optional cloud LLM, add a key to `.streamlit/secrets.toml`:
+## Optional Groq explanation
+
+Local explanations work without an API key or network connection. To enable the optional cloud explanation, create `.streamlit/secrets.toml`:
 
 ```toml
-GROQ_API_KEY = "your-api-key"
+GROQ_API_KEY = "your-groq-api-key"
 ```
 
-The model defaults to `openai/gpt-oss-120b`; optionally set `GROQ_MODEL` to a model available to your Groq account. `llama-3.3-70b-versatile` may require enterprise access. The app asks before sending anything and sends only finding scores and Grad-CAM signal status to the [Groq Chat Completions API](https://console.groq.com/docs/api-reference). It does not send the X-ray or filename. Without a key, the local explanation still works.
+You may optionally choose a Groq model through an environment variable:
 
-## Project structure
-```
-xray-ai/
-├── app/streamlit_app.py     # UI
-├── src/
-│   ├── config.py            # labels, limits, disclaimer
-│   ├── preprocess.py        # validation + normalisation to [-1024, 1024], crop, 224x224
-│   ├── model.py             # loads pretrained DenseNet121
-│   ├── predict.py           # scores for all / target findings
-│   ├── gradcam.py           # heatmap + overlay
-│   └── explain.py           # local summary + optional score-only LLM call
-├── scripts/finetune.py      # optional fine-tuning (NIH ChestX-ray14)
-├── tests/test_pipeline.py   # pytest suite
-├── sample_images/           # public sample X-ray
-├── assets/                  # flowchart + architecture diagrams (PNG + Mermaid)
-└── SPEC.md                  # full project specification
+```text
+GROQ_MODEL=openai/gpt-oss-120b
 ```
 
-## Run the tests
+The code default is `openai/gpt-oss-120b`; set `GROQ_MODEL` to a model available to your Groq account. The user must opt in using the dashboard checkbox. The request sends finding scores, the selected finding, explanation language, and whether Grad-CAM has a positive signal. **It does not send the X-ray image or filename.** If the API is unavailable or not configured, the app falls back to the local explanation.
+
+Keep API keys out of source control. `.streamlit/secrets.toml` is ignored by Git.
+
+## Fine-tuning status and limitations
+
+`scripts/finetune.py` is an experimental starting point for adapting a pretrained DenseNet121 to four NIH ChestX-ray14 findings. It is **not** a finished training pipeline and is not connected to the app's inference loader. The script saves a separate checkpoint under `models/finetuned.pt` by default; the Streamlit app continues to load the original TorchXRayVision pretrained weights.
+
+The current script creates a patient-grouped train/holdout split, but evaluates the holdout after each epoch. That means it should **not** be treated as a final unbiased test set. Before using it for research claims, create separate patient-level training, validation, and test splits; use validation data for model selection; keep the test set untouched until the end; review label uncertainty and class imbalance; and report per-finding metrics. The script also needs `scikit-learn`, which is not included in the app's `requirements.txt`:
+
+```bash
+pip install scikit-learn
+python scripts/finetune.py --imgpath /path/to/NIH/images --csv /path/to/Data_Entry_2017.csv --epochs 3
+```
+
+Run training only with data you are authorized to use. Hospital data requires the relevant institutional approvals, data-use permissions, de-identification, and secure handling. Do not claim Indian-hospital validation unless it has actually been completed using an appropriately designed evaluation.
+
+## Tests
+
+Run the current test suite from the repository root:
+
 ```bash
 pytest -q
 ```
 
-## Deploy free on Hugging Face Spaces
-1. Create a new Space, choose **Streamlit**.
-2. Push this repository (the YAML block at the top of this README configures it).
-3. Spaces installs `requirements.txt` and serves the app. CPU basic tier is enough.
+The tests cover image validation and preprocessing, model score ranges, score display bands, and Grad-CAM behavior. Some tests load the pretrained model and may download weights on first run.
 
-## Fine-tuning (optional)
-```bash
-python scripts/finetune.py --imgpath /path/to/NIH/images --csv /path/to/Data_Entry_2017.csv --epochs 3
+## Project structure
+
+```text
+app/streamlit_app.py       Streamlit interface and dashboard
+src/config.py              Model settings, display labels, upload limits, disclaimer
+src/preprocess.py          Upload validation and model preprocessing
+src/model.py               Cached pretrained DenseNet121 loader
+src/predict.py             Inference scores and display-only score bands
+src/gradcam.py             Grad-CAM, signal check, and image overlay
+src/explain.py             Local English/Hindi text and optional Groq request
+scripts/finetune.py        Experimental, separate fine-tuning script
+tests/test_pipeline.py     Pipeline tests
+sample_images/             Public sample image for trying the app
+assets/                    Project diagrams
+SPEC.md                    Project specification
 ```
-Run it on Kaggle or Colab with a GPU. Use `--limit 2000` for a quick smoke test first. This script was not run in the build environment, so expect small path or batch-size adjustments.
 
-## Design notes
-- **Normalisation matters.** The model expects pixel values in [-1024, 1024]. Skipping this gives wrong predictions with no error, so it is handled in `src/preprocess.py`.
-- **Outputs are already in [0, 1]** (TorchXRayVision normalises them), so no extra sigmoid is applied.
-- **Empty heatmaps are expected.** Grad-CAM applies a ReLU. When no region raises a finding's score, the map is all zeros and the app says so.
-- **Level labels** (Low < 0.30, Moderate < 0.60, High) are display bands, not clinical thresholds.
+## Privacy and appropriate use
 
-## Limitations and ethics
-- Not clinically validated and not for patient care.
-- The pretrained weights were trained on public datasets whose labels were produced partly by automated text mining and are noisy.
-- Performance may not transfer to other hospitals, scanners or populations.
-- Because the weights already saw NIH, CheXpert and other datasets, evaluating on those same datasets overstates real-world performance.
-- Grad-CAM shows where the model looked, not medical truth.
-- Do not upload identifiable patient data. Uploads are processed in memory and not stored.
+- Uploaded images are processed in memory by the app and are not written to a project data folder.
+- The optional Groq request sends score metadata only, after the user opts in; the image stays in the app.
+- Do not upload identifiable patient images to an unapproved environment.
+- Score bands in the interface are for display only and are not clinical thresholds.
+- Pretrained performance may not transfer across hospitals, scanners, populations, or image acquisition settings. This prototype has not been clinically validated.
 
-## Credits
-- [TorchXRayVision](https://github.com/mlmed/torchxrayvision) (Cohen et al.)
-- [pytorch-grad-cam](https://github.com/jacobgil/pytorch-grad-cam)
-- Sample image: from the TorchXRayVision test set (NIH ChestX-ray8 sample).
+## Acknowledgements
+
+- [TorchXRayVision](https://github.com/mlmed/torchxrayvision) for the pretrained model and image utilities.
+- The bundled sample image is a public NIH chest X-ray sample included for demonstration.
